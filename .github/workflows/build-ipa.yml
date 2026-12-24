@@ -1,0 +1,85 @@
+name: Build iOS Unsigned IPA
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-ipa:
+    name: Build Unsigned .ipa (Sideloadly)
+    runs-on: macos-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout standalone iOS repository
+        uses: actions/checkout@v4
+
+      - name: Ensure XcodeGen is installed
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+          xcodebuild -version
+
+      - name: Verify embedded offline WebBundle
+        run: |
+          set -euo pipefail
+          BUNDLE="Anatomia3D/WebBundle"
+          for req in \
+            "$BUNDLE/index.html" \
+            "$BUNDLE/styles.css" \
+            "$BUNDLE/data/anatomy_es_gl.json" \
+            "$BUNDLE/vendor/three.module.js" \
+            "$BUNDLE/vendor/three.core.js" \
+            "$BUNDLE/vendor/addons/controls/OrbitControls.js" \
+            "$BUNDLE/vendor/addons/loaders/GLTFLoader.js" \
+            "$BUNDLE/vendor/addons/loaders/OBJLoader.js" \
+            "$BUNDLE/vendor/addons/utils/BufferGeometryUtils.js"; do
+            test -f "$req" || { echo "Missing required bundle file: $req"; exit 1; }
+          done
+          echo "WebBundle verified (100% offline)."
+
+      - name: Generate Xcode project with XcodeGen
+        run: xcodegen generate --spec project.yml
+
+      - name: Build unsigned Release archive (generic/platform=iOS)
+        run: |
+          set -euo pipefail
+          rm -rf build
+          xcodebuild \
+            -project Anatomia3D.xcodeproj \
+            -scheme Anatomia3D \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/Anatomia3D.xcarchive \
+            archive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            ENABLE_BITCODE=NO
+
+      - name: Package unsigned .ipa
+        run: |
+          set -euo pipefail
+          APP_PATH="build/Anatomia3D.xcarchive/Products/Applications/Anatomia3D.app"
+          test -d "$APP_PATH" || { echo "Missing app bundle at $APP_PATH"; exit 1; }
+          test -f "$APP_PATH/WebBundle/index.html" || { echo "WebBundle missing inside .app!"; exit 1; }
+
+          rm -rf Payload Anatomia3D-unsigned.ipa
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          zip -r -y -q Anatomia3D-unsigned.ipa Payload
+          ls -lh Anatomia3D-unsigned.ipa
+
+      - name: Upload Anatomia3D-unsigned.ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Anatomia3D-unsigned-ipa
+          path: Anatomia3D-unsigned.ipa
+          retention-days: 30

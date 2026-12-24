@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Anatomía 3D · ES / GL</title>
+    <link rel="stylesheet" href="./styles.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "./vendor/three.module.js",
+          "three/addons/": "./vendor/addons/"
+        }
+      }
+    </script>
+  </head>
+  <body data-system="bones">
+    <canvas id="stage"></canvas>
+
+    <svg id="leader-svg" xmlns="http://www.w3.org/2000/svg">
+      <line id="leader-line" x1="0" y1="0" x2="0" y2="0" stroke="#6fd0e8" stroke-width="1.5" />
+      <circle id="leader-dot" cx="0" cy="0" r="3.5" fill="#6fd0e8" />
+    </svg>
+
+    <div id="callout">
+      <div class="callout-name"></div>
+      <div class="callout-latin"></div>
+    </div>
+
+    <div class="ui">
+      <!-- LEFT COLUMN -->
+      <div class="col-left">
+        <div class="brand interactive">
+          <div class="brand-mark">A3</div>
+          <div class="brand-text">
+            <span class="brand-title" id="brand-title">ATLAS ÓSEO</span>
+            <span class="brand-sub">TERMINOLOGIA ANATOMICA</span>
+          </div>
+        </div>
+
+        <div class="panel interactive">
+          <h3 id="label-regions">Regiones</h3>
+          <div class="rail" id="regions-list"></div>
+        </div>
+      </div>
+
+      <!-- CENTER COLUMN -->
+      <div class="col-center">
+        <div class="prompt interactive">
+          <div class="prompt-eyebrow" id="prompt-eyebrow">EXPLORAR · CUERPO ENTERO</div>
+          <div class="prompt-row">
+            <button class="flank" id="btn-prev" aria-label="Anterior">‹</button>
+            <div>
+              <h1 class="prompt-name" id="prompt-name">Cargando…</h1>
+              <div class="prompt-sub" id="prompt-sub"></div>
+            </div>
+            <button class="flank" id="btn-next" aria-label="Siguiente">›</button>
+          </div>
+          <div class="progress-wrap">
+            <div class="progress-track">
+              <div class="progress-fill" id="progress-fill"></div>
+            </div>
+            <span class="prompt-counter" id="prompt-counter">0 de 0</span>
+          </div>
+          <div class="feedback-box" id="feedback-box" style="display: none;"></div>
+        </div>
+
+        <div class="keys-hint" id="keys-hint">← / → navegar · R centrar · 1-3 modo · L idioma</div>
+      </div>
+
+      <!-- RIGHT COLUMN -->
+      <div class="col-right">
+        <div class="stats-row stats-idle interactive" id="stats-row">
+          <div class="stat">
+            <div class="stat-label" id="stat-accuracy-label">ACIERTO</div>
+            <div class="stat-val" id="stat-accuracy">—</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label" id="stat-time-label">TIEMPO</div>
+            <div class="stat-val" id="stat-time">00:00</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label" id="stat-streak-label">RÉCORD</div>
+            <div class="stat-val" id="stat-streak">—</div>
+          </div>
+        </div>
+
+        <div class="panel settings-panel interactive">
+          <div>
+            <h3 id="label-lang">Idioma</h3>
+            <div class="seg">
+              <button data-lang="es" class="active">ES · Español</button>
+              <button data-lang="gl">GL · Galego</button>
+            </div>
+          </div>
+
+          <div>
+            <h3 id="label-system">Sistema</h3>
+            <div class="seg">
+              <button data-system="bones" class="active">Huesos</button>
+              <button data-system="muscles">Músculos</button>
+            </div>
+          </div>
+
+          <div>
+            <h3 id="label-mode">Modo</h3>
+            <div class="seg">
+              <button data-mode="explore" class="active">Explorar</button>
+              <button data-mode="learn">Aprender</button>
+              <button data-mode="exam">Examen</button>
+            </div>
+          </div>
+
+          <div>
+            <h3 id="label-view">Vista</h3>
+            <div class="view-grid">
+              <button class="btn" data-preset="anterior">Anterior</button>
+              <button class="btn" data-preset="posterior">Posterior</button>
+              <button class="btn" data-preset="right">Lateral D</button>
+              <button class="btn" data-preset="left">Lateral I</button>
+              <button class="btn btn--reset" data-preset="reset">Centrar</button>
+            </div>
+          </div>
+
+          <div>
+            <h3 id="label-records">Récords</h3>
+            <div class="records-list">
+              <div class="record-row">
+                <span id="best-bones-label">Huesos</span>
+                <strong id="best-bones">—</strong>
+              </div>
+              <div class="record-row">
+                <span id="best-muscles-label">Músculos</span>
+                <strong id="best-muscles">—</strong>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <h3 id="label-model">Modelo 3D</h3>
+            <div class="model-status" id="model-status">Base anatómica 3D</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- EXAM / LEARN SUMMARY MODAL -->
+    <div id="summary-modal">
+      <div class="modal-card">
+        <h2 class="modal-title" id="modal-title">Examen completado</h2>
+        <div class="modal-score" id="modal-score">0/0</div>
+        <div class="modal-time" id="modal-time">00:00</div>
+        <div class="pill" id="modal-badge"></div>
+        <div class="modal-actions">
+          <button class="btn btn--primary" id="modal-restart">Repetir</button>
+          <button class="btn" id="modal-close">Seguir explorando</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="./js/app-controller.js"></script>
+  </body>
+</html>

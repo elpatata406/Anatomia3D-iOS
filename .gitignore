@@ -1,0 +1,8 @@
+.DS_Store
+build/
+Anatomia3D.xcodeproj/
+Anatomia3D.xcworkspace/
+DerivedData/
+*.ipa
+*.app
+Payload/
