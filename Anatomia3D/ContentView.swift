@@ -47,10 +47,10 @@ struct ContentView: View {
             return Alert(
                 title: Text(summary.title),
                 message: Text("\(summary.scoreText) · \(summary.elapsedText)\(badge)"),
-                primaryButton: .default(Text(viewModel.language == .gl ? "Repetir" : "Repetir")) {
+                primaryButton: .default(Text("Repetir")) {
                     viewModel.resetSession()
                 },
-                secondaryButton: .cancel(Text(viewModel.language == .gl ? "Explorar" : "Explorar")) {
+                secondaryButton: .cancel(Text("Explorar")) {
                     viewModel.setMode(.explore)
                 }
             )
@@ -350,7 +350,7 @@ struct ContentView: View {
 
             Spacer()
 
-            dockButton(title: "Vista", systemImage: "view.3d") {
+            dockButton(title: "Vista", systemImage: "cube") {
                 viewModel.showViewSheet = true
             }
             dockButton(title: viewModel.language == .gl ? "Axustes" : "Ajustes", systemImage: "slider.horizontal.3") {
@@ -385,32 +385,38 @@ struct ContentView: View {
             return Theme.scan
         }()
 
-        return ZStack {
-            Path { path in
-                path.move(to: CGPoint(x: viewModel.leader.x, y: viewModel.leader.y))
-                path.addLine(to: CGPoint(x: viewModel.leader.labelX, y: viewModel.leader.labelY))
-            }
-            .stroke(color, lineWidth: 1.5)
+        return GeometryReader { geo in
+            let safeX = min(max(viewModel.leader.labelX, 110), max(110, geo.size.width - 110))
+            let safeY = min(max(viewModel.leader.labelY, 175), max(175, geo.size.height - 95))
 
-            Circle()
-                .fill(color)
-                .frame(width: 7, height: 7)
-                .position(x: viewModel.leader.x, y: viewModel.leader.y)
+            ZStack {
+                Path { path in
+                    path.move(to: CGPoint(x: viewModel.leader.x, y: viewModel.leader.y))
+                    path.addLine(to: CGPoint(x: safeX, y: safeY))
+                }
+                .stroke(color, lineWidth: 1.5)
 
-            VStack(alignment: .leading, spacing: 1) {
-                Text(item.name(for: viewModel.language, side: viewModel.leader.side))
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundColor(Theme.bone)
-                Text(item.latin)
-                    .font(Theme.mono(9.5))
-                    .foregroundColor(Theme.muted)
+                Circle()
+                    .fill(color)
+                    .frame(width: 7, height: 7)
+                    .position(x: viewModel.leader.x, y: viewModel.leader.y)
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(item.name(for: viewModel.language, side: viewModel.leader.side, insertionKind: viewModel.leader.insertionKind))
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(Theme.bone)
+                    Text(item.latin)
+                        .font(Theme.mono(9.5))
+                        .foregroundColor(Theme.muted)
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 6)
+                .frame(maxWidth: 210, alignment: .leading)
+                .background(Theme.panel)
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(color, lineWidth: 1))
+                .cornerRadius(6)
+                .position(x: safeX, y: safeY - 18)
             }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 6)
-            .background(Theme.panel)
-            .overlay(RoundedRectangle(cornerRadius: 6).stroke(color, lineWidth: 1))
-            .cornerRadius(6)
-            .position(x: viewModel.leader.labelX, y: viewModel.leader.labelY - 18)
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)

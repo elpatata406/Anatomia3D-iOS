@@ -18,6 +18,7 @@ final class AnatomyViewModel: ObservableObject {
     @Published var exploreIndex: Int = 0
     @Published var selectedItem: AnatomyItem?
     @Published var selectedSide: String?
+    @Published var selectedInsertionKind: String?
 
     @Published var queue: [AnatomyItem] = []
     @Published var totalQuestions: Int = 0
@@ -41,6 +42,7 @@ final class AnatomyViewModel: ObservableObject {
     var onBridgeCommand: ((BridgeCommand) -> Void)?
 
     private var timer: Timer?
+    private var learnAdvanceTask: DispatchWorkItem?
     private let langKey = "anatomia3d_lang"
     private let bestBonesKey = "anatomia3d_best_bones"
     private let bestMusclesKey = "anatomia3d_best_muscles"
@@ -174,7 +176,7 @@ final class AnatomyViewModel: ObservableObject {
     var promptHeadline: String {
         if mode == .explore {
             if let item = selectedItem {
-                return item.name(for: language, side: selectedSide)
+                return item.name(for: language, side: selectedSide, insertionKind: selectedInsertionKind)
             }
             return language == .gl ? "Toca calquera estrutura" : "Toca cualquier estructura"
         }
@@ -252,6 +254,7 @@ final class AnatomyViewModel: ObservableObject {
         let item = pool[exploreIndex]
         selectedItem = item
         selectedSide = nil
+        selectedInsertionKind = nil
         onBridgeCommand?(.highlightById(item.id, "selected"))
         onBridgeCommand?(.focusOnId(item.id))
         UISelectionFeedbackGenerator().selectionChanged()
@@ -259,6 +262,8 @@ final class AnatomyViewModel: ObservableObject {
 
     func resetSession() {
         stopTimer()
+        learnAdvanceTask?.cancel()
+        learnAdvanceTask = nil
         onBridgeCommand?(.clearHighlights)
         onBridgeCommand?(.setRegion(selectedRegion))
         onBridgeCommand?(.setMode(mode))
@@ -277,6 +282,7 @@ final class AnatomyViewModel: ObservableObject {
             currentTarget = nil
             selectedItem = pool.first
             selectedSide = nil
+            selectedInsertionKind = nil
             if let first = pool.first {
                 onBridgeCommand?(.highlightById(first.id, "selected"))
             }
@@ -286,11 +292,14 @@ final class AnatomyViewModel: ObservableObject {
             currentTarget = queue.first
             selectedItem = nil
             selectedSide = nil
+            selectedInsertionKind = nil
             startTimer()
         }
     }
 
     func advanceQuestion() {
+        learnAdvanceTask?.cancel()
+        learnAdvanceTask = nil
         onBridgeCommand?(.clearHighlights)
         awaitingNext = false
         feedback = nil
@@ -319,6 +328,10 @@ final class AnatomyViewModel: ObservableObject {
             isWebReady = true
             onBridgeCommand?(.setLanguage(language))
         case "systemReady":
+            if let mvRaw = body["muscleView"] as? String,
+               let mv = MuscleView(rawValue: mvRaw) {
+                muscleView = mv
+            }
             if let source = body["source"] as? String {
                 modelSource = source
             }
@@ -329,7 +342,8 @@ final class AnatomyViewModel: ObservableObject {
         case "pick":
             guard let id = body["id"] as? String else { return }
             let side = body["side"] as? String
-            handlePick(id: id, side: side)
+            let insertionKind = body["insertionKind"] as? String
+            handlePick(id: id, side: side, insertionKind: insertionKind)
         case "leader":
             let visible = body["visible"] as? Bool ?? false
             leader = LeaderInfo(
@@ -340,18 +354,20 @@ final class AnatomyViewModel: ObservableObject {
                 labelY: CGFloat((body["labelY"] as? NSNumber)?.doubleValue ?? 0),
                 state: body["state"] as? String ?? "selected",
                 itemId: body["id"] as? String,
-                side: body["side"] as? String
+                side: body["side"] as? String,
+                insertionKind: body["insertionKind"] as? String
             )
         default:
             break
         }
     }
 
-    private func handlePick(id: String, side: String?) {
+    private func handlePick(id: String, side: String?, insertionKind: String? = nil) {
         guard let picked = item(byId: id) else { return }
         if mode == .explore {
             selectedItem = picked
             selectedSide = side
+            selectedInsertionKind = insertionKind
             if let idx = activePool.firstIndex(where: { $0.id == id }) {
                 exploreIndex = idx
             }
@@ -373,11 +389,14 @@ final class AnatomyViewModel: ObservableObject {
                 feedback = LearnFeedback(kind: .correct)
                 awaitingNext = true
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.72) { [weak self] in
+                learnAdvanceTask?.cancel()
+                let work = DispatchWorkItem { [weak self] in
                     guard let self, self.mode == .learn, self.awaitingNext,
                           case .correct = self.feedback?.kind else { return }
                     self.advanceQuestion()
                 }
+                learnAdvanceTask = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.72, execute: work)
             } else {
                 streak = 0
                 let missed = queue.removeFirst()

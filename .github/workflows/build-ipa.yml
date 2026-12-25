@@ -34,6 +34,9 @@ jobs:
             "$BUNDLE/index.html" \
             "$BUNDLE/styles.css" \
             "$BUNDLE/data/anatomy_es_gl.json" \
+            "$BUNDLE/models/bones.glb" \
+            "$BUNDLE/models/muscles.glb" \
+            "$BUNDLE/models/muscle_insertions.glb" \
             "$BUNDLE/vendor/three.module.js" \
             "$BUNDLE/vendor/three.core.js" \
             "$BUNDLE/vendor/addons/controls/OrbitControls.js" \

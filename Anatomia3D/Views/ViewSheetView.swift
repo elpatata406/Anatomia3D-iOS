@@ -23,7 +23,7 @@ struct ViewSheetView: View {
             ZStack {
                 Theme.bg.ignoresSafeArea()
                 VStack(alignment: .leading, spacing: 18) {
-                    Text(viewModel.language == .gl ? "POSICIÓN DE CÁMARA" : "POSICIÓN DE CÁMARA")
+                    Text("POSICIÓN DE CÁMARA")
                         .font(Theme.mono(11, weight: .semibold))
                         .tracking(1.6)
                         .foregroundColor(Theme.muted)
@@ -55,13 +55,7 @@ struct ViewSheetView: View {
                             .tracking(1.4)
                             .foregroundColor(Theme.muted)
 
-                        Text(
-                            viewModel.modelSource == "glb"
-                                ? (viewModel.language == .gl ? "Z-Anatomy (CC BY-SA 4.0) · 206 ósos E/D" : (viewModel.system == .muscles ? (viewModel.muscleView == .insertions ? "Z-Anatomy · Inserciones" : "Z-Anatomy · Miología") : "Z-Anatomy (CC BY-SA 4.0) · 206 huesos L/R"))
-                                : viewModel.modelSource == "obj"
-                                    ? (viewModel.language == .gl ? "Modelo externo .obj cargado" : "Modelo externo .obj cargado")
-                                    : (viewModel.language == .gl ? "Base anatómica 3D procedural" : "Base anatómica 3D procedural")
-                        )
+                        Text(modelSourceLabel)
                         .font(Theme.mono(11.5))
                         .foregroundColor(Theme.scan)
                         .padding(12)
@@ -85,5 +79,22 @@ struct ViewSheetView: View {
             }
         }
         .preferredColorScheme(.dark)
+    }
+
+    private var modelSourceLabel: String {
+        switch viewModel.modelSource {
+        case "glb":
+            if viewModel.system == .muscles {
+                if viewModel.muscleView == .insertions {
+                    return viewModel.language == .gl ? "Z-Anatomy (CC BY-SA 4.0) · Insercións" : "Z-Anatomy (CC BY-SA 4.0) · Inserciones"
+                }
+                return viewModel.language == .gl ? "Z-Anatomy (CC BY-SA 4.0) · Mioloxía" : "Z-Anatomy (CC BY-SA 4.0) · Miología"
+            }
+            return viewModel.language == .gl ? "Z-Anatomy (CC BY-SA 4.0) · 206 ósos E/D" : "Z-Anatomy (CC BY-SA 4.0) · 206 huesos L/R"
+        case "obj":
+            return "Modelo externo .obj cargado"
+        default:
+            return "Base anatómica 3D procedural"
+        }
     }
 }

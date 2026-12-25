@@ -10,7 +10,7 @@ struct SettingsSheetView: View {
                 Theme.bg.ignoresSafeArea()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
-                        sectionHeader(viewModel.language == .gl ? "IDIOMA" : "IDIOMA")
+                        sectionHeader("IDIOMA")
                         HStack(spacing: 8) {
                             ForEach(AppLanguage.allCases) { lang in
                                 segButton(
@@ -22,7 +22,7 @@ struct SettingsSheetView: View {
                             }
                         }
 
-                        sectionHeader(viewModel.language == .gl ? "SISTEMA" : "SISTEMA")
+                        sectionHeader("SISTEMA")
                         HStack(spacing: 8) {
                             ForEach(AnatomySystem.allCases) { sys in
                                 segButton(

@@ -85,18 +85,21 @@ struct AnatomyItem: Codable, Identifiable, Hashable {
     let side: String?
     let meshAliases: [String]
 
-    func name(for lang: AppLanguage, side: String? = nil) -> String {
-        let base = lang == .gl ? gl : es
-        if self.side != nil {
-            return base
+    func name(for lang: AppLanguage, side: String? = nil, insertionKind: String? = nil) -> String {
+        var result = lang == .gl ? gl : es
+        if self.side == nil, let side {
+            if side == "left" {
+                result += " (\(lang == .gl ? "esq." : "izq."))"
+            } else if side == "right" {
+                result += " (der.)"
+            }
         }
-        guard let side else { return base }
-        if side == "left" {
-            return "\(base) (\(lang == .gl ? "esq." : "izq."))"
-        } else if side == "right" {
-            return "\(base) (der.)"
+        if insertionKind == "origin" {
+            result += lang == .gl ? " · Orixe" : " · Origen"
+        } else if insertionKind == "insertion" {
+            result += " · Inserción"
         }
-        return base
+        return result
     }
 }
 
@@ -125,6 +128,7 @@ struct LeaderInfo: Equatable {
     var state: String = "selected"
     var itemId: String? = nil
     var side: String? = nil
+    var insertionKind: String? = nil
 }
 
 struct LearnFeedback: Equatable {
