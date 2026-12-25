@@ -17,6 +17,9 @@ const COLORS = {
   teethDefault: new THREE.Color(0xede9dc),
   cartilageDefault: new THREE.Color(0x7ca2b0),
   sesamoidDefault: new THREE.Color(0xcbc0aa),
+  originDefault: new THREE.Color(0xd9382d),
+  insertionDefault: new THREE.Color(0x3a94cc),
+  boneMuted: new THREE.Color(0xc8bfa8),
   hoverBone: new THREE.Color(0x7fdaf0),
   hoverMuscle: new THREE.Color(0xf0b566),
   selected: new THREE.Color(0x4fc3e8),
@@ -77,15 +80,18 @@ export class AnatomyScene {
     this.data = data;
     this.callbacks = callbacks;
     this.system = 'bones';
+    this.muscleView = 'muscles'; // 'muscles' | 'insertions'
     this.lang = 'es';
     this.mode = 'explore';
-    this.modelSources = { bones: 'procedural', muscles: 'procedural' };
-    this.systemGroups = { bones: null, muscles: null };
-    this.pickableMeshes = { bones: [], muscles: [] };
-    this.contextMeshes = { bones: [], muscles: [] };
-    this.availableIds = { bones: new Set(), muscles: new Set() };
+    this.modelSources = { bones: 'procedural', muscles: 'procedural', insertions: 'none' };
+    this.systemGroups = { bones: null, muscles: null, insertions: null };
+    this.pickableMeshes = { bones: [], muscles: [], insertions: [] };
+    this.contextMeshes = { bones: [], muscles: [], insertions: [] };
+    this.availableIds = { bones: new Set(), muscles: new Set(), insertions: new Set() };
     this.hoveredMesh = null;
     this.highlightedMeshes = new Map(); // mesh -> state ('selected' | 'correct' | 'wrong' | 'target')
+    this._dirtyMeshes = new Set();
+    this._pendingHover = null;
     this.calloutMesh = null;
     this.calloutState = 'selected';
     this.calloutWorldOffset = new THREE.Vector3();
@@ -147,6 +153,9 @@ export class AnatomyScene {
     this.renderer.toneMappingExposure = 1.12;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // Static studio lights + figure: update shadow map only when models swap -> huge FPS win!
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
   }
 
   _initScene() {
@@ -281,7 +290,7 @@ export class AnatomyScene {
     this.controls.dampingFactor = 0.065;
     this.controls.rotateSpeed = 0.82;
     this.controls.zoomSpeed = 0.95;
-    this.controls.target.set(0, 1.03, 0);
+    this.controls.target.set(0, 1.00, 0);
     this.controls.minDistance = 0.50;
     this.controls.maxDistance = 6.2;
     this.controls.maxPolarAngle = Math.PI * 0.56;
@@ -292,7 +301,7 @@ export class AnatomyScene {
     });
 
     // Smooth cinematic entrance glide
-    this._animateCamera([0.28, 1.22, 3.88], [0, 1.03, 0], 1.15);
+    this._animateCamera([0.28, 1.24, 4.08], [0, 1.00, 0], 1.15);
   }
 
   _animateCamera(pos, target, duration = 0.62) {
@@ -325,18 +334,91 @@ export class AnatomyScene {
     }
   }
 
+  _activeBucket() {
+    if (this.system === 'muscles' && this.muscleView === 'insertions') return 'insertions';
+    return this.system;
+  }
+
+  _updateVisibility() {
+    const showBones = this.system === 'bones';
+    const showMuscles = this.system === 'muscles' && this.muscleView === 'muscles';
+    const showInsertions = this.system === 'muscles' && this.muscleView === 'insertions';
+
+    if (this.systemGroups.bones) {
+      // Reuse the real 206-bone Z-Anatomy skeleton underneath muscle_insertions.glb!
+      this.systemGroups.bones.visible = showBones || showInsertions;
+      for (const m of this.pickableMeshes.bones) {
+        if (showInsertions) {
+          m.userData.targetColor.copy(COLORS.boneMuted);
+          m.userData.targetEmissive.copy(COLORS.black);
+          m.userData.targetEmissiveIntensity = 0;
+          m.userData.targetOpacity = 1.0;
+          m.material.depthWrite = true;
+        } else if (showBones) {
+          m.userData.targetColor.copy(m.userData.origColor);
+          m.userData.targetOpacity = m.userData.origOpacity ?? 1.0;
+        }
+        this._dirtyMeshes.add(m);
+      }
+      for (const c of this.contextMeshes.bones) {
+        c.userData.targetOpacity = showInsertions ? 0.25 : (c.userData.origOpacity ?? 1.0);
+        this._dirtyMeshes.add(c);
+      }
+    }
+    if (this.systemGroups.muscles) {
+      this.systemGroups.muscles.visible = showMuscles;
+    }
+    if (this.systemGroups.insertions) {
+      this.systemGroups.insertions.visible = showInsertions;
+    }
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  async setMuscleView(view) {
+    this.muscleView = view === 'insertions' ? 'insertions' : 'muscles';
+    if (this.system !== 'muscles') return;
+    this.clearHighlights();
+    this.hoveredMesh = null;
+
+    if (this.muscleView === 'insertions') {
+      // Ensure bones.glb is loaded as base skeleton underneath insertions
+      if (!this.systemGroups.bones) {
+        const ok = await this._tryLoadModel('bones', './models/bones.glb');
+        if (!ok) this._installProcedural('bones');
+      }
+      if (!this.systemGroups.insertions) {
+        await this._tryLoadInsertions('./models/muscle_insertions.glb');
+      }
+    } else if (!this.systemGroups.muscles) {
+      const ok = await this._tryLoadModel('muscles', './models/muscles.glb');
+      if (!ok) this._installProcedural('muscles');
+    }
+
+    this._updateVisibility();
+    const bucket = this._activeBucket();
+    this.callbacks.onSystemReady?.({
+      system: this.system,
+      muscleView: this.muscleView,
+      source: this.modelSources[bucket],
+      availableIds: Array.from(this.availableIds[bucket]),
+    });
+  }
+
   async loadSystem(system, customModelUrl = null) {
     this.system = system;
-    for (const key of ['bones', 'muscles']) {
-      if (this.systemGroups[key]) {
-        this.systemGroups[key].visible = key === system;
-      }
+    this.clearHighlights();
+    this.hoveredMesh = null;
+
+    if (system === 'muscles' && this.muscleView === 'insertions') {
+      await this.setMuscleView('insertions');
+      return;
     }
 
     if (this.systemGroups[system]) {
-      this.clearHighlights();
+      this._updateVisibility();
       this.callbacks.onSystemReady?.({
         system,
+        muscleView: this.muscleView,
         source: this.modelSources[system],
         availableIds: Array.from(this.availableIds[system]),
       });
@@ -352,17 +434,96 @@ export class AnatomyScene {
       this._installProcedural(system);
     }
 
-    for (const key of ['bones', 'muscles']) {
-      if (this.systemGroups[key]) {
-        this.systemGroups[key].visible = key === this.system;
-      }
-    }
+    this._updateVisibility();
 
     this.callbacks.onSystemReady?.({
       system,
+      muscleView: this.muscleView,
       source: this.modelSources[system],
       availableIds: Array.from(this.availableIds[system]),
     });
+  }
+
+  async _tryLoadInsertions(url) {
+    try {
+      const res = await fetch(url, { method: 'HEAD' });
+      if (!res.ok) return false;
+      const contentType = res.headers.get('content-type') || '';
+      if (contentType.includes('text/html')) return false;
+
+      const loader = new GLTFLoader();
+      const gltf = await loader.loadAsync(url);
+      const root = gltf.scene;
+      root.updateMatrixWorld(true);
+
+      const pickables = [];
+      const contexts = [];
+      const available = new Set();
+
+      root.traverse((obj) => {
+        if (!obj.isMesh) return;
+        const name = (obj.name || obj.parent?.name || '').toLowerCase();
+        const isOrigin = name.includes('_origin');
+        const baseCol = isOrigin ? COLORS.originDefault : COLORS.insertionDefault;
+
+        obj.material = new THREE.MeshStandardMaterial({
+          color: baseCol.clone(),
+          roughness: 0.45,
+          metalness: 0.03,
+          emissive: 0x000000,
+          emissiveIntensity: 0,
+        });
+        obj.castShadow = false;
+        obj.receiveShadow = true;
+
+        if (name.startsWith('ctx_')) {
+          obj.userData.nonInteractive = true;
+          obj.userData.origOpacity = 0.72;
+          obj.userData.targetOpacity = 0.72;
+          obj.material.transparent = true;
+          obj.material.opacity = 0.72;
+          contexts.push(obj);
+          return;
+        }
+
+        // Parse: ins_<muscleId>_(origin|insertion)(_l|_r)?
+        const m = name.match(/^ins_(.+?)_(origin|insertion)(_[lr])?$/);
+        if (!m) return;
+        const matchedId = m[1];
+        const kind = m[2];
+        const side = m[3] === '_l' ? 'left' : m[3] === '_r' ? 'right' : null;
+        if (!this.byId.muscles.has(matchedId)) return;
+
+        const b = computeIndexedBox(obj);
+        const bc = b.getCenter(new THREE.Vector3());
+        obj.userData.anatomyId = matchedId;
+        obj.userData.system = 'muscles';
+        obj.userData.insertionKind = kind;
+        obj.userData.side = side;
+        obj.userData.origColor = baseCol.clone();
+        obj.userData.targetColor = baseCol.clone();
+        obj.userData.targetEmissive = COLORS.black.clone();
+        obj.userData.targetEmissiveIntensity = 0;
+        obj.userData.origOpacity = 1.0;
+        obj.userData.targetOpacity = 1.0;
+        obj.userData.origTransparent = false;
+        obj.userData.worldCenter = bc;
+        obj.userData.worldBox = b;
+        pickables.push(obj);
+        available.add(matchedId);
+      });
+
+      this.systemGroups.insertions = root;
+      this.pickableMeshes.insertions = pickables;
+      this.contextMeshes.insertions = contexts;
+      this.availableIds.insertions = available;
+      this.modelSources.insertions = 'glb';
+      this.scene.add(root);
+      return true;
+    } catch (e) {
+      console.warn('[Anatomia3D] insertions load skipped:', e);
+      return false;
+    }
   }
 
   async _tryLoadModel(system, url) {
@@ -431,6 +592,36 @@ export class AnatomyScene {
             obj.userData.targetOpacity = 1.0;
             obj.castShadow = true;
             obj.receiveShadow = true;
+          } else if (rawKey.includes('tendon')) {
+            obj.material = new THREE.MeshStandardMaterial({
+              color: new THREE.Color(0xd8d2c4),
+              roughness: 0.48,
+              metalness: 0.04,
+            });
+            obj.userData.origOpacity = 1.0;
+            obj.userData.targetOpacity = 1.0;
+            obj.castShadow = true;
+            obj.receiveShadow = true;
+          } else if (rawKey.includes('muscles_other')) {
+            obj.material = new THREE.MeshStandardMaterial({
+              color: new THREE.Color(0x7c2d29),
+              roughness: 0.66,
+              metalness: 0.02,
+            });
+            obj.userData.origOpacity = 1.0;
+            obj.userData.targetOpacity = 1.0;
+            obj.castShadow = true;
+            obj.receiveShadow = true;
+          } else if (rawKey.includes('eye')) {
+            obj.material = new THREE.MeshStandardMaterial({
+              color: new THREE.Color(0xe6e8ea),
+              roughness: 0.16,
+              metalness: 0.08,
+            });
+            obj.userData.origOpacity = 1.0;
+            obj.userData.targetOpacity = 1.0;
+            obj.castShadow = false;
+            obj.receiveShadow = false;
           } else {
             obj.material = new THREE.MeshStandardMaterial({
               color: COLORS.sesamoidDefault.clone(),
@@ -562,6 +753,7 @@ export class AnatomyScene {
 
   _setMeshTargetAppearance(mesh, state) {
     if (!mesh || !mesh.userData.origColor) return;
+    this._dirtyMeshes.add(mesh);
     if (!state) {
       mesh.userData.targetColor.copy(mesh.userData.origColor);
       mesh.userData.targetEmissive.copy(COLORS.black);
@@ -611,7 +803,8 @@ export class AnatomyScene {
   }
 
   highlightById(anatomyId, state = 'selected', preferredMesh = null) {
-    const meshes = this.pickableMeshes[this.system].filter((m) => m.userData.anatomyId === anatomyId);
+    const bucket = this._activeBucket();
+    const meshes = this.pickableMeshes[bucket].filter((m) => m.userData.anatomyId === anatomyId);
     for (const m of meshes) {
       this.highlightedMeshes.set(m, state);
       this._setMeshTargetAppearance(m, state);
@@ -635,8 +828,9 @@ export class AnatomyScene {
   }
 
   applyRegionFilter(regionId, autoFocus = false) {
-    const list = this.pickableMeshes[this.system];
-    const contexts = this.contextMeshes[this.system] || [];
+    const bucket = this._activeBucket();
+    const list = this.pickableMeshes[bucket];
+    const contexts = this.contextMeshes[bucket] || [];
     const focusBox = new THREE.Box3();
     let hasBox = false;
     for (const m of list) {
@@ -644,6 +838,7 @@ export class AnatomyScene {
       const inRegion = !regionId || regionId === 'all' || item?.region === regionId;
       m.userData.targetOpacity = inRegion ? (m.userData.origOpacity ?? 1.0) : 0.12;
       m.material.depthWrite = inRegion && !(m.userData.origTransparent ?? false);
+      this._dirtyMeshes.add(m);
       if (inRegion && autoFocus) {
         if (m.userData.worldBox) focusBox.union(m.userData.worldBox);
         else focusBox.expandByObject(m);
@@ -656,8 +851,10 @@ export class AnatomyScene {
       const show = !regionId || regionId === 'all'
         || (nm.includes('teeth') && regionId === 'head')
         || (nm.includes('cartilage') && (regionId === 'thorax' || regionId === 'spine'))
-        || (nm.includes('sesamoids') && regionId === 'foot');
+        || (nm.includes('sesamoids') && regionId === 'foot')
+        || (nm.includes('eye') && regionId === 'head');
       c.userData.targetOpacity = show ? (c.userData.origOpacity ?? 1.0) : 0.08;
+      this._dirtyMeshes.add(c);
     }
     if (autoFocus && (!regionId || regionId === 'all')) {
       this.setCameraPreset('reset');
@@ -690,7 +887,7 @@ export class AnatomyScene {
   }
 
   focusOnId(anatomyId) {
-    const meshes = this.pickableMeshes[this.system].filter((m) => m.userData.anatomyId === anatomyId);
+    const meshes = this.pickableMeshes[this._activeBucket()].filter((m) => m.userData.anatomyId === anatomyId);
     if (!meshes.length) return;
     const box = new THREE.Box3();
     for (const m of meshes) {
@@ -711,7 +908,7 @@ export class AnatomyScene {
     this.pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     this.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
-    const targets = this.pickableMeshes[this.system].filter((m) => (m.userData.targetOpacity ?? 1) > 0.45);
+    const targets = this.pickableMeshes[this._activeBucket()].filter((m) => (m.userData.targetOpacity ?? 1) > 0.45);
     const hits = this.raycaster.intersectObjects(targets, false);
     return hits.length ? hits[0].object : null;
   }
@@ -733,15 +930,8 @@ export class AnatomyScene {
       const dy = e.clientY - this.pointerDownPos.y;
       if (dx * dx + dy * dy > 36) this.pointerMoved = true;
       if (e.pointerType === 'mouse') {
-        const hit = this._pickAt(e.clientX, e.clientY);
-        if (this.mode === 'explore') {
-          this.setHoveredMesh(hit);
-          this.callbacks.onHover?.(
-            hit ? { id: hit.userData.anatomyId, side: hit.userData.side } : null
-          );
-        } else {
-          this.setHoveredMesh(hit);
-        }
+        // Throttle raycasting to 1x per animation frame for silky smooth high-Hz mouse movement
+        this._pendingHover = { x: e.clientX, y: e.clientY };
       }
     };
 
@@ -752,6 +942,7 @@ export class AnatomyScene {
         this.callbacks.onPick?.({
           id: hit.userData.anatomyId,
           side: hit.userData.side,
+          insertionKind: hit.userData.insertionKind || null,
           mesh: hit,
         });
       }
@@ -803,10 +994,13 @@ export class AnatomyScene {
     const sy = (-p.y * 0.5 + 0.5) * h;
     const sideDir = sx > w * 0.5 ? 1 : -1;
     const isDesktopHud = w > 720 && !document.body.classList.contains('embedded-ios');
-    const minLx = isDesktopHud ? (w <= 1100 ? 275 : 335) : 108;
-    const maxLx = isDesktopHud ? (w <= 1100 ? w - 345 : w - 405) : w - 108;
-    const lx = THREE.MathUtils.clamp(sx + sideDir * (w < 680 ? 58 : 112), minLx, Math.max(minLx, maxLx));
-    const ly = THREE.MathUtils.clamp(sy - 14, 152, h - 84);
+    const panelW = w <= 1100 ? 256 : 300;
+    const leftW = w <= 1100 ? 188 : 236;
+    const minLx = isDesktopHud ? leftW + 132 : 112;
+    const maxLx = isDesktopHud ? w - panelW - 148 : w - 112;
+    const minLy = isDesktopHud ? 248 : 168;
+    const lx = THREE.MathUtils.clamp(sx + sideDir * (w < 680 ? 56 : 116), minLx, Math.max(minLx, maxLx));
+    const ly = THREE.MathUtils.clamp(sy - 10, minLy, h - 88);
     this._emitLeader({
       visible: true,
       x: sx,
@@ -816,6 +1010,7 @@ export class AnatomyScene {
       state: this.calloutState,
       id: this.calloutMesh.userData.anatomyId,
       side: this.calloutMesh.userData.side,
+      insertionKind: this.calloutMesh.userData.insertionKind || null,
     });
   }
 
@@ -832,42 +1027,61 @@ export class AnatomyScene {
       this.pulseRing.material.opacity = (1 - p) * (1 - p) * 0.24;
     }
 
-    // 2. Smooth color, emissive & opacity interpolation across active system meshes + context fade
-    const lerpColor = 1 - Math.exp(-16 * dt);
-    const lerpOpacity = 1 - Math.exp(-10 * dt);
-    const contexts = this.contextMeshes[this.system] || [];
-    for (let i = 0; i < contexts.length; i++) {
-      const c = contexts[i];
-      if (typeof c.userData.targetOpacity === 'number') {
-        const nt = c.userData.targetOpacity < 0.995;
-        if (c.material.transparent !== nt) {
-          c.material.transparent = nt;
-          c.material.needsUpdate = true;
-        }
-        c.material.opacity += (c.userData.targetOpacity - c.material.opacity) * lerpOpacity;
+    // 1.5 Process throttled hover raycast (max 1x per frame)
+    if (this._pendingHover) {
+      const ph = this._pendingHover;
+      this._pendingHover = null;
+      const hit = this._pickAt(ph.x, ph.y);
+      this.setHoveredMesh(hit);
+      if (this.mode === 'explore') {
+        this.callbacks.onHover?.(
+          hit
+            ? { id: hit.userData.anatomyId, side: hit.userData.side, insertionKind: hit.userData.insertionKind || null }
+            : null
+        );
       }
     }
-    const meshes = this.pickableMeshes[this.system];
-    for (let i = 0; i < meshes.length; i++) {
-      const m = meshes[i];
-      const mat = m.material;
-      const ud = m.userData;
-      if (ud.targetColor) mat.color.lerp(ud.targetColor, lerpColor);
-      if (ud.targetEmissive && mat.emissive) {
-        mat.emissive.lerp(ud.targetEmissive, lerpColor);
-        mat.emissiveIntensity += (ud.targetEmissiveIntensity - mat.emissiveIntensity) * lerpColor;
-      }
-      if (typeof ud.targetOpacity === 'number') {
-        const nextTrans = ud.targetOpacity < 0.995 || (ud.origTransparent ?? false);
-        if (mat.transparent !== nextTrans) {
-          mat.transparent = nextTrans;
-          mat.needsUpdate = true;
+
+    // 2. Smooth color, emissive & opacity interpolation ONLY on dirty meshes (huge FPS win on PC!)
+    if (this._dirtyMeshes.size > 0) {
+      const lerpColor = 1 - Math.exp(-16 * dt);
+      const lerpOpacity = 1 - Math.exp(-10 * dt);
+      for (const m of this._dirtyMeshes) {
+        const mat = m.material;
+        const ud = m.userData;
+        let stillDirty = false;
+        if (ud.targetColor) {
+          mat.color.lerp(ud.targetColor, lerpColor);
+          if (Math.abs(mat.color.r - ud.targetColor.r) + Math.abs(mat.color.g - ud.targetColor.g) + Math.abs(mat.color.b - ud.targetColor.b) > 0.004) {
+            stillDirty = true;
+          } else {
+            mat.color.copy(ud.targetColor);
+          }
         }
-        if (Math.abs(mat.opacity - ud.targetOpacity) > 0.004) {
-          mat.opacity += (ud.targetOpacity - mat.opacity) * lerpOpacity;
-        } else {
-          mat.opacity = ud.targetOpacity;
+        if (ud.targetEmissive && mat.emissive) {
+          mat.emissive.lerp(ud.targetEmissive, lerpColor);
+          mat.emissiveIntensity += (ud.targetEmissiveIntensity - mat.emissiveIntensity) * lerpColor;
+          if (Math.abs(mat.emissiveIntensity - ud.targetEmissiveIntensity) > 0.004) {
+            stillDirty = true;
+          } else {
+            mat.emissive.copy(ud.targetEmissive);
+            mat.emissiveIntensity = ud.targetEmissiveIntensity;
+          }
         }
+        if (typeof ud.targetOpacity === 'number') {
+          const nextTrans = ud.targetOpacity < 0.995 || (ud.origTransparent ?? false);
+          if (mat.transparent !== nextTrans) {
+            mat.transparent = nextTrans;
+            mat.needsUpdate = true;
+          }
+          if (Math.abs(mat.opacity - ud.targetOpacity) > 0.005) {
+            mat.opacity += (ud.targetOpacity - mat.opacity) * lerpOpacity;
+            stillDirty = true;
+          } else {
+            mat.opacity = ud.targetOpacity;
+          }
+        }
+        if (!stillDirty) this._dirtyMeshes.delete(m);
       }
     }
 

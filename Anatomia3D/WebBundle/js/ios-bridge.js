@@ -23,6 +23,9 @@ export function attachIOSCommands(scene) {
     setSystem(system) {
       scene.loadSystem(system);
     },
+    setMuscleView(view) {
+      scene.setMuscleView(view);
+    },
     setLanguage(lang) {
       scene.setLanguage(lang);
     },

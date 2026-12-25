@@ -25,6 +25,11 @@ const I18N = {
     statBest: 'RÉCORD',
     panelLang: 'Idioma',
     panelSystem: 'Sistema',
+    panelMuscleView: 'Vista muscular',
+    mvMuscles: 'Músculos',
+    mvInsertions: 'Inserciones',
+    originLabel: 'Origen',
+    insertionLabel: 'Inserción',
     panelMode: 'Modo',
     panelView: 'Vista',
     panelRegions: 'Regiones',
@@ -52,10 +57,12 @@ const I18N = {
     sideRight: 'der.',
     modelProcedural: 'Base anatómica 3D procedural',
     modelGlb: 'Z-Anatomy (CC BY-SA 4.0) · 206 huesos L/R',
+    modelGlbMuscles: 'Z-Anatomy (CC BY-SA 4.0) · Miología',
+    modelGlbInsertions: 'Z-Anatomy (CC BY-SA 4.0) · Inserciones',
     modelObj: 'Modelo externo .obj cargado',
     of: 'de',
     queueLabel: 'pendientes',
-    keysHint: '← / → navegar · R centrar · 1-3 modo · L idioma',
+    keysHint: '← / → navegar · R centrar · 1-3 modo · M sistema · I inserciones · L idioma',
   },
   gl: {
     brandBones: 'ATLAS ÓSEO',
@@ -75,6 +82,11 @@ const I18N = {
     statBest: 'RÉCORD',
     panelLang: 'Idioma',
     panelSystem: 'Sistema',
+    panelMuscleView: 'Vista muscular',
+    mvMuscles: 'Músculos',
+    mvInsertions: 'Insercións',
+    originLabel: 'Orixe',
+    insertionLabel: 'Inserción',
     panelMode: 'Modo',
     panelView: 'Vista',
     panelRegions: 'Rexións',
@@ -102,10 +114,12 @@ const I18N = {
     sideRight: 'der.',
     modelProcedural: 'Base anatómica 3D procedural',
     modelGlb: 'Z-Anatomy (CC BY-SA 4.0) · 206 ósos E/D',
+    modelGlbMuscles: 'Z-Anatomy (CC BY-SA 4.0) · Mioloxía',
+    modelGlbInsertions: 'Z-Anatomy (CC BY-SA 4.0) · Insercións',
     modelObj: 'Modelo externo .obj cargado',
     of: 'de',
     queueLabel: 'pendentes',
-    keysHint: '← / → navegar · R centrar · 1-3 modo · L idioma',
+    keysHint: '← / → navegar · R centrar · 1-3 modo · M sistema · I insercións · L idioma',
   },
 };
 
@@ -176,6 +190,7 @@ async function bootstrap() {
   const state = {
     lang: localStorage.getItem(STORAGE_KEYS.lang) === 'gl' ? 'gl' : 'es',
     system: 'bones',
+    muscleView: 'muscles',
     mode: 'explore',
     region: 'all',
     availableIds: [],
@@ -183,8 +198,10 @@ async function bootstrap() {
     exploreIndex: 0,
     selectedItem: null,
     selectedSide: null,
+    selectedKind: null,
     hoveredItem: null,
     hoveredSide: null,
+    hoveredKind: null,
     // Learn / Exam state
     queue: [],
     totalQuestions: 0,
@@ -204,11 +221,13 @@ async function bootstrap() {
     const t = I18N[state.lang];
     return side === 'left' ? ` (${t.sideLeft})` : ` (${t.sideRight})`;
   };
-  const labelFor = (item, side = null) => {
+  const labelFor = (item, side = null, kind = null) => {
     if (!item) return '';
-    // All 206 Z-Anatomy bones explicitly include L/R in JSON -> avoid double "(izq.)"
-    if (item.side) return item[state.lang];
-    return `${item[state.lang]}${sideText(side)}`;
+    const t = I18N[state.lang];
+    let text = item.side ? item[state.lang] : `${item[state.lang]}${sideText(side)}`;
+    if (kind === 'origin') text += ` · ${t.originLabel}`;
+    else if (kind === 'insertion') text += ` · ${t.insertionLabel}`;
+    return text;
   };
 
   const leaderSvg = document.getElementById('leader-svg');
@@ -254,16 +273,17 @@ async function bootstrap() {
     calloutEl.style.left = `${info.labelX}px`;
     calloutEl.style.top = `${info.labelY}px`;
     calloutEl.style.borderColor = color;
-    calloutEl.querySelector('.callout-name').textContent = labelFor(item, info.side);
+    calloutEl.querySelector('.callout-name').textContent = labelFor(item, info.side, info.insertionKind);
     calloutEl.querySelector('.callout-latin').textContent = item.latin;
   }
 
   const scene = new AnatomyScene(canvas, data, {
-    onSystemReady({ system, source, availableIds }) {
+    onSystemReady({ system, muscleView, source, availableIds }) {
       state.availableIds = availableIds;
       state.modelSource = source;
+      if (muscleView) state.muscleView = muscleView;
       if (embedded) {
-        postToIOS('systemReady', { system, source, availableIds });
+        postToIOS('systemReady', { system, muscleView: state.muscleView, source, availableIds });
         return;
       }
       resetModeSession();
@@ -275,15 +295,17 @@ async function bootstrap() {
       if (!hit) {
         state.hoveredItem = null;
         state.hoveredSide = null;
+        state.hoveredKind = null;
       } else {
         state.hoveredItem = byId(state.system, hit.id);
         state.hoveredSide = hit.side;
+        state.hoveredKind = hit.insertionKind || null;
       }
       renderPrompt();
     },
-    onPick({ id, side, mesh }) {
+    onPick({ id, side, insertionKind, mesh }) {
       if (embedded) {
-        postToIOS('pick', { id, side });
+        postToIOS('pick', { id, side, insertionKind });
         return;
       }
       const item = byId(state.system, id);
@@ -292,6 +314,7 @@ async function bootstrap() {
       if (state.mode === 'explore') {
         state.selectedItem = item;
         state.selectedSide = side;
+        state.selectedKind = insertionKind || null;
         const pool = getActivePool();
         const idx = pool.findIndex((p) => p.id === id);
         if (idx >= 0) state.exploreIndex = idx;
@@ -505,7 +528,8 @@ async function bootstrap() {
       eyebrow.textContent = `${t.eyebrowExplore} · ${regionLabel.toUpperCase()}`;
       const shown = state.hoveredItem || state.selectedItem;
       const shownSide = state.hoveredItem ? state.hoveredSide : state.selectedSide;
-      title.textContent = shown ? labelFor(shown, shownSide) : t.explorePrompt;
+      const shownKind = state.hoveredItem ? state.hoveredKind : state.selectedKind;
+      title.textContent = shown ? labelFor(shown, shownSide, shownKind) : t.explorePrompt;
       sub.textContent = shown ? shown.latin : '';
       const pct = pool.length ? ((state.exploreIndex + 1) / pool.length) * 100 : 0;
       progressFill.style.width = `${pct}%`;
@@ -609,11 +633,25 @@ async function bootstrap() {
     document.getElementById('btn-next').setAttribute('aria-label', t.btnNext);
     document.getElementById('model-status').textContent =
       state.modelSource === 'glb'
-        ? t.modelGlb
+        ? (state.system === 'muscles'
+            ? (state.muscleView === 'insertions' ? t.modelGlbInsertions : t.modelGlbMuscles)
+            : t.modelGlb)
         : state.modelSource === 'obj'
           ? t.modelObj
           : t.modelProcedural;
     document.getElementById('keys-hint').textContent = t.keysHint;
+
+    const mvBlock = document.getElementById('muscle-view-block');
+    const insLegend = document.getElementById('ins-legend');
+    mvBlock.style.display = state.system === 'muscles' ? 'block' : 'none';
+    insLegend.style.display = (state.system === 'muscles' && state.muscleView === 'insertions') ? 'flex' : 'none';
+    document.getElementById('label-muscle-view').textContent = t.panelMuscleView;
+    document.getElementById('legend-origin').textContent = t.originLabel;
+    document.getElementById('legend-insertion').textContent = t.insertionLabel;
+    document.querySelectorAll('button[data-muscle-view]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.muscleView === state.muscleView);
+      b.textContent = b.dataset.muscleView === 'insertions' ? t.mvInsertions : t.mvMuscles;
+    });
 
     document.getElementById('stat-accuracy-label').textContent = t.statAccuracy;
     document.getElementById('stat-time-label').textContent = t.statTime;
@@ -698,7 +736,19 @@ async function bootstrap() {
       if (state.system === btn.dataset.system) return;
       state.system = btn.dataset.system;
       state.region = 'all';
+      state.selectedKind = null;
       await scene.loadSystem(state.system);
+    });
+  });
+
+  document.querySelectorAll('button[data-muscle-view]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const next = btn.dataset.muscleView;
+      if (state.muscleView === next) return;
+      state.muscleView = next;
+      state.region = 'all';
+      state.selectedKind = null;
+      await scene.setMuscleView(next);
     });
   });
 
@@ -743,7 +793,17 @@ async function bootstrap() {
     else if (k === '1') { state.mode = 'explore'; resetModeSession(); render(); }
     else if (k === '2') { state.mode = 'learn'; resetModeSession(); render(); }
     else if (k === '3') { state.mode = 'exam'; resetModeSession(); render(); }
-    else if (k === 'l') {
+    else if (k === 'm') {
+      state.system = state.system === 'bones' ? 'muscles' : 'bones';
+      state.region = 'all';
+      state.selectedKind = null;
+      scene.loadSystem(state.system);
+    } else if (k === 'i' && state.system === 'muscles') {
+      state.muscleView = state.muscleView === 'muscles' ? 'insertions' : 'muscles';
+      state.region = 'all';
+      state.selectedKind = null;
+      scene.setMuscleView(state.muscleView);
+    } else if (k === 'l') {
       state.lang = state.lang === 'es' ? 'gl' : 'es';
       localStorage.setItem(STORAGE_KEYS.lang, state.lang);
       scene.setLanguage(state.lang);

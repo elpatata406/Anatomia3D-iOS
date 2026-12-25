@@ -65,7 +65,7 @@
           <div class="feedback-box" id="feedback-box" style="display: none;"></div>
         </div>
 
-        <div class="keys-hint" id="keys-hint">← / → navegar · R centrar · 1-3 modo · L idioma</div>
+        <div class="keys-hint" id="keys-hint">← / → navegar · R centrar · 1-3 modo · M sistema · I inserciones · L idioma</div>
       </div>
 
       <!-- RIGHT COLUMN -->
@@ -99,6 +99,18 @@
             <div class="seg">
               <button data-system="bones" class="active">Huesos</button>
               <button data-system="muscles">Músculos</button>
+            </div>
+          </div>
+
+          <div id="muscle-view-block" style="display: none;">
+            <h3 id="label-muscle-view">Vista muscular</h3>
+            <div class="seg">
+              <button data-muscle-view="muscles" class="active">Músculos</button>
+              <button data-muscle-view="insertions">Inserciones</button>
+            </div>
+            <div class="ins-legend" id="ins-legend" style="display: none;">
+              <span><i class="dot-origin"></i><span id="legend-origin">Origen</span></span>
+              <span><i class="dot-insertion"></i><span id="legend-insertion">Inserción</span></span>
             </div>
           </div>
 

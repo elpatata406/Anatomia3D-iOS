@@ -6,6 +6,7 @@ import UIKit
 final class AnatomyViewModel: ObservableObject {
     @Published var language: AppLanguage = .es
     @Published var system: AnatomySystem = .bones
+    @Published var muscleView: MuscleView = .muscles
     @Published var mode: StudyMode = .explore
     @Published var selectedRegion: String = "all"
 
@@ -214,6 +215,15 @@ final class AnatomyViewModel: ObservableObject {
         leader = LeaderInfo()
         onBridgeCommand?(.setSystem(newSystem))
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    func setMuscleView(_ newView: MuscleView) {
+        guard muscleView != newView else { return }
+        muscleView = newView
+        selectedRegion = "all"
+        leader = LeaderInfo()
+        onBridgeCommand?(.setMuscleView(newView))
+        UISelectionFeedbackGenerator().selectionChanged()
     }
 
     func setMode(_ newMode: StudyMode) {

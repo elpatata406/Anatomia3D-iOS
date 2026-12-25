@@ -31,6 +31,21 @@ enum AnatomySystem: String, CaseIterable, Identifiable {
     }
 }
 
+
+enum MuscleView: String, CaseIterable, Identifiable {
+    case muscles
+    case insertions
+
+    var id: String { rawValue }
+    func title(in lang: AppLanguage) -> String {
+        switch (self, lang) {
+        case (.muscles, _): return "Músculos"
+        case (.insertions, .es): return "Inserciones"
+        case (.insertions, .gl): return "Insercións"
+        }
+    }
+}
+
 enum StudyMode: String, CaseIterable, Identifiable {
     case explore
     case learn
@@ -131,6 +146,7 @@ struct SummaryData: Identifiable, Equatable {
 
 enum BridgeCommand: Equatable {
     case setSystem(AnatomySystem)
+    case setMuscleView(MuscleView)
     case setLanguage(AppLanguage)
     case setMode(StudyMode)
     case setRegion(String)
@@ -153,6 +169,8 @@ enum BridgeCommand: Equatable {
         switch self {
         case .setSystem(let s):
             return "window.__ANATOMY_IOS__?.setSystem(\(Self.jsQuoted(s.rawValue)));"
+        case .setMuscleView(let v):
+            return "window.__ANATOMY_IOS__?.setMuscleView(\(Self.jsQuoted(v.rawValue)));"
         case .setLanguage(let l):
             return "window.__ANATOMY_IOS__?.setLanguage(\(Self.jsQuoted(l.rawValue)));"
         case .setMode(let m):

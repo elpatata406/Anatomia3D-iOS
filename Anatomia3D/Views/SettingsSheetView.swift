@@ -34,6 +34,21 @@ struct SettingsSheetView: View {
                             }
                         }
 
+                        if viewModel.system == .muscles {
+                            sectionHeader("VISTA MUSCULAR")
+                            HStack(spacing: 8) {
+                                ForEach(MuscleView.allCases) { mv in
+                                    segButton(
+                                        title: mv.title(in: viewModel.language),
+                                        active: viewModel.muscleView == mv
+                                    ) {
+                                        viewModel.setMuscleView(mv)
+                                        dismiss()
+                                    }
+                                }
+                            }
+                        }
+
                         sectionHeader(viewModel.language == .gl ? "MODO DE ESTUDO" : "MODO DE ESTUDIO")
                         HStack(spacing: 8) {
                             ForEach(StudyMode.allCases) { mode in
