@@ -144,7 +144,7 @@ struct AnatomyWebView: UIViewRepresentable {
 
     final class Coordinator: NSObject, WKScriptMessageHandler {
         let viewModel: AnatomyViewModel
-        let schemeHandler = AnatomySchemeHandler()
+        fileprivate let schemeHandler = AnatomySchemeHandler()
         weak var webView: WKWebView?
 
         init(viewModel: AnatomyViewModel) {
