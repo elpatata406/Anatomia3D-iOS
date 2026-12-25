@@ -67,10 +67,14 @@ struct AnatomyItem: Codable, Identifiable, Hashable {
     let gl: String
     let region: String
     let paired: Bool
+    let side: String?
     let meshAliases: [String]
 
     func name(for lang: AppLanguage, side: String? = nil) -> String {
         let base = lang == .gl ? gl : es
+        if self.side != nil {
+            return base
+        }
         guard let side else { return base }
         if side == "left" {
             return "\(base) (\(lang == .gl ? "esq." : "izq."))"

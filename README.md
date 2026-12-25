@@ -1,6 +1,6 @@
 # Anatomía 3D · Solo iOS (`.ipa` sin firma para Sideloadly)
 
-Esta carpeta es **totalmente independiente** de la versión de Windows y contiene **todo** lo necesario para compilar la app de iOS (incluido Three.js `0.172.0` y el diccionario anatómico bilingüe ES/GL ya dentro de `Anatomia3D/WebBundle/`).
+Esta carpeta es **totalmente independiente** de la versión de Windows y contiene **todo** lo necesario para compilar la app de iOS (incluido Three.js `0.172.0`, el modelo real **Z-Anatomy de 206 huesos individuales L/R (CC BY-SA 4.0)** y el diccionario anatómico bilingüe ES/GL ya dentro de `Anatomia3D/WebBundle/`).
 
 > **Nota:** Apple solo permite compilar archivos `.ipa` en macOS/Xcode, por eso esta carpeta incluye el flujo automático de **GitHub Actions** para generar el `.ipa` sin firma en la nube gratis, sin necesidad de tener un Mac.
 

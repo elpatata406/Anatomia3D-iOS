@@ -57,7 +57,7 @@ struct ViewSheetView: View {
 
                         Text(
                             viewModel.modelSource == "glb"
-                                ? "Modelo 3D Artec Group (CC BY 3.0) · 101k tris"
+                                ? (viewModel.language == .gl ? "Z-Anatomy (CC BY-SA 4.0) · 206 ósos E/D" : "Z-Anatomy (CC BY-SA 4.0) · 206 huesos L/R")
                                 : viewModel.modelSource == "obj"
                                     ? (viewModel.language == .gl ? "Modelo externo .obj cargado" : "Modelo externo .obj cargado")
                                     : (viewModel.language == .gl ? "Base anatómica 3D procedural" : "Base anatómica 3D procedural")

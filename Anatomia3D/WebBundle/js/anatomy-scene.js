@@ -14,9 +14,12 @@ import { buildProceduralSkeleton, buildProceduralMuscles } from './procedural-hu
 const COLORS = {
   boneDefault: new THREE.Color(0xe6dac2),
   muscleDefault: new THREE.Color(0x9a3d37),
+  teethDefault: new THREE.Color(0xede9dc),
+  cartilageDefault: new THREE.Color(0x7ca2b0),
+  sesamoidDefault: new THREE.Color(0xcbc0aa),
   hoverBone: new THREE.Color(0x7fdaf0),
   hoverMuscle: new THREE.Color(0xf0b566),
-  selected: new THREE.Color(0x6fd0e8),
+  selected: new THREE.Color(0x4fc3e8),
   correct: new THREE.Color(0x5fd39a),
   wrongBone: new THREE.Color(0xff7a6b),
   wrongMuscle: new THREE.Color(0xf0a43a),
@@ -79,6 +82,7 @@ export class AnatomyScene {
     this.modelSources = { bones: 'procedural', muscles: 'procedural' };
     this.systemGroups = { bones: null, muscles: null };
     this.pickableMeshes = { bones: [], muscles: [] };
+    this.contextMeshes = { bones: [], muscles: [] };
     this.availableIds = { bones: new Set(), muscles: new Set() };
     this.hoveredMesh = null;
     this.highlightedMeshes = new Map(); // mesh -> state ('selected' | 'correct' | 'wrong' | 'target')
@@ -94,6 +98,10 @@ export class AnatomyScene {
     this._clock = new THREE.Clock();
     this._pulseTime = 0;
 
+    this.exactIdMaps = {
+      bones: new Map(data.bones.map((x) => [x.id.toLowerCase(), x.id])),
+      muscles: new Map(data.muscles.map((x) => [x.id.toLowerCase(), x.id])),
+    };
     this.aliasMaps = {
       bones: this._buildAliasMap(data.bones),
       muscles: this._buildAliasMap(data.muscles),
@@ -300,6 +308,7 @@ export class AnatomyScene {
 
   setLanguage(lang) {
     this.lang = lang;
+    this._lastLeader = null;
     if (this.leftMarker) {
       this.leftMarker.material.map.dispose();
       const fresh = this._createLabelSprite(lang === 'gl' ? 'E' : 'I', '#8d9ca9');
@@ -386,19 +395,65 @@ export class AnatomyScene {
       root.updateMatrixWorld(true);
 
       const defaultCol = system === 'bones' ? COLORS.boneDefault : COLORS.muscleDefault;
+      const exactMap = this.exactIdMaps[system];
       const aliasMap = this.aliasMaps[system];
       const pickables = [];
+      const contexts = [];
       const available = new Set();
 
       root.traverse((obj) => {
         if (!obj.isMesh) return;
+
+        // Check non-interactive context meshes (teeth, costal cartilage / discs, sesamoids)
+        const rawKey = (obj.name || obj.parent?.name || '').toLowerCase();
+        if (rawKey.startsWith('ctx_')) {
+          obj.userData.nonInteractive = true;
+          if (rawKey.includes('cartilage')) {
+            obj.material = new THREE.MeshStandardMaterial({
+              color: COLORS.cartilageDefault.clone(),
+              roughness: 0.44,
+              metalness: 0.02,
+              transparent: true,
+              opacity: 0.48,
+              depthWrite: false,
+            });
+            obj.userData.origOpacity = 0.48;
+            obj.userData.targetOpacity = 0.48;
+            obj.castShadow = false;
+            obj.receiveShadow = false;
+          } else if (rawKey.includes('teeth')) {
+            obj.material = new THREE.MeshStandardMaterial({
+              color: COLORS.teethDefault.clone(),
+              roughness: 0.28,
+              metalness: 0.04,
+            });
+            obj.userData.origOpacity = 1.0;
+            obj.userData.targetOpacity = 1.0;
+            obj.castShadow = true;
+            obj.receiveShadow = true;
+          } else {
+            obj.material = new THREE.MeshStandardMaterial({
+              color: COLORS.sesamoidDefault.clone(),
+              roughness: 0.62,
+              metalness: 0.02,
+            });
+            obj.userData.origOpacity = 1.0;
+            obj.userData.targetOpacity = 1.0;
+            obj.castShadow = true;
+            obj.receiveShadow = true;
+          }
+          contexts.push(obj);
+          return;
+        }
+
         obj.castShadow = true;
         obj.receiveShadow = true;
 
+        // Completely independent material per bone so highlight never bleeds onto neighboring bones!
         obj.material = new THREE.MeshStandardMaterial({
           color: defaultCol.clone(),
-          roughness: system === 'bones' ? 0.50 : 0.60,
-          metalness: 0.03,
+          roughness: system === 'bones' ? 0.52 : 0.60,
+          metalness: 0.02,
           emissive: 0x000000,
           emissiveIntensity: 0,
         });
@@ -406,29 +461,45 @@ export class AnatomyScene {
         const candidates = [obj.name, obj.parent?.name].filter(Boolean);
         let matchedId = null;
         let matchedRaw = obj.name;
+
+        // 1. EXACT ID match FIRST (preserves _l / _r for all 206 individual bones!)
         for (const c of candidates) {
-          const norm = normalizeName(c);
-          if (aliasMap.has(norm)) {
-            matchedId = aliasMap.get(norm);
+          const lower = String(c).trim().toLowerCase();
+          if (exactMap.has(lower)) {
+            matchedId = exactMap.get(lower);
             matchedRaw = c;
             break;
           }
-          for (const [alias, id] of aliasMap.entries()) {
-            if (alias.length >= 5 && norm.startsWith(alias)) {
-              matchedId = id;
+        }
+
+        // 2. Fallback normalized alias match (for generic Z-Anatomy / BodyParts3D external models)
+        if (!matchedId) {
+          for (const c of candidates) {
+            const norm = normalizeName(c);
+            if (aliasMap.has(norm)) {
+              matchedId = aliasMap.get(norm);
               matchedRaw = c;
               break;
             }
+            for (const [alias, id] of aliasMap.entries()) {
+              if (alias.length >= 5 && norm.startsWith(alias)) {
+                matchedId = id;
+                matchedRaw = c;
+                break;
+              }
+            }
+            if (matchedId) break;
           }
-          if (matchedId) break;
         }
 
         if (matchedId) {
+          const itemDef = this.byId[system].get(matchedId);
           const b = computeIndexedBox(obj);
           const bc = b.getCenter(new THREE.Vector3());
           obj.userData.anatomyId = matchedId;
           obj.userData.system = system;
-          obj.userData.side = detectSide(matchedRaw, bc.x);
+          // Prefer explicit side declared in JSON (exact L/R); otherwise detect from mesh name/X
+          obj.userData.side = itemDef?.side !== undefined ? itemDef.side : detectSide(matchedRaw, bc.x);
           obj.userData.origColor = defaultCol.clone();
           obj.userData.targetColor = defaultCol.clone();
           obj.userData.targetEmissive = COLORS.black.clone();
@@ -450,6 +521,7 @@ export class AnatomyScene {
 
       this.systemGroups[system] = root;
       this.pickableMeshes[system] = pickables;
+      this.contextMeshes[system] = contexts;
       this.availableIds[system] = available;
       this.modelSources[system] = isObj ? 'obj' : 'glb';
       this.scene.add(root);
@@ -500,11 +572,11 @@ export class AnatomyScene {
     if (state === 'hover') {
       mesh.userData.targetColor.copy(isMuscle ? COLORS.hoverMuscle : COLORS.hoverBone);
       mesh.userData.targetEmissive.copy(isMuscle ? COLORS.hoverMuscle : COLORS.selected);
-      mesh.userData.targetEmissiveIntensity = 0.28;
+      mesh.userData.targetEmissiveIntensity = 0.24;
     } else if (state === 'selected' || state === 'target') {
       mesh.userData.targetColor.copy(COLORS.selected);
       mesh.userData.targetEmissive.copy(COLORS.selected);
-      mesh.userData.targetEmissiveIntensity = state === 'target' ? 0.50 : 0.36;
+      mesh.userData.targetEmissiveIntensity = state === 'target' ? 0.36 : 0.28;
     } else if (state === 'correct') {
       mesh.userData.targetColor.copy(COLORS.correct);
       mesh.userData.targetEmissive.copy(COLORS.correct);
@@ -564,6 +636,7 @@ export class AnatomyScene {
 
   applyRegionFilter(regionId, autoFocus = false) {
     const list = this.pickableMeshes[this.system];
+    const contexts = this.contextMeshes[this.system] || [];
     const focusBox = new THREE.Box3();
     let hasBox = false;
     for (const m of list) {
@@ -576,6 +649,15 @@ export class AnatomyScene {
         else focusBox.expandByObject(m);
         hasBox = true;
       }
+    }
+    // Gently fade context meshes (teeth, costal cartilage, sesamoids) when isolating a region
+    for (const c of contexts) {
+      const nm = (c.name || '').toLowerCase();
+      const show = !regionId || regionId === 'all'
+        || (nm.includes('teeth') && regionId === 'head')
+        || (nm.includes('cartilage') && (regionId === 'thorax' || regionId === 'spine'))
+        || (nm.includes('sesamoids') && regionId === 'foot');
+      c.userData.targetOpacity = show ? (c.userData.origOpacity ?? 1.0) : 0.08;
     }
     if (autoFocus && (!regionId || regionId === 'all')) {
       this.setCameraPreset('reset');
@@ -696,6 +778,7 @@ export class AnatomyScene {
       prev.id === payload.id &&
       prev.side === payload.side &&
       prev.state === payload.state &&
+      prev.lang === this.lang &&
       Math.abs(prev.x - payload.x) < 0.6 &&
       Math.abs(prev.y - payload.y) < 0.6 &&
       Math.abs(prev.labelX - payload.labelX) < 0.6 &&
@@ -703,8 +786,8 @@ export class AnatomyScene {
     ) {
       return;
     }
-    this._lastLeader = payload;
-    this.callbacks.onLeaderUpdate(payload);
+    this._lastLeader = { ...payload, lang: this.lang };
+    this.callbacks.onLeaderUpdate(this._lastLeader);
   }
 
   _updateLeaderProjection() {
@@ -749,9 +832,21 @@ export class AnatomyScene {
       this.pulseRing.material.opacity = (1 - p) * (1 - p) * 0.24;
     }
 
-    // 2. Smooth color, emissive & opacity interpolation across active system meshes
-    const lerpColor = 1 - Math.exp(-14 * dt);
-    const lerpOpacity = 1 - Math.exp(-9 * dt);
+    // 2. Smooth color, emissive & opacity interpolation across active system meshes + context fade
+    const lerpColor = 1 - Math.exp(-16 * dt);
+    const lerpOpacity = 1 - Math.exp(-10 * dt);
+    const contexts = this.contextMeshes[this.system] || [];
+    for (let i = 0; i < contexts.length; i++) {
+      const c = contexts[i];
+      if (typeof c.userData.targetOpacity === 'number') {
+        const nt = c.userData.targetOpacity < 0.995;
+        if (c.material.transparent !== nt) {
+          c.material.transparent = nt;
+          c.material.needsUpdate = true;
+        }
+        c.material.opacity += (c.userData.targetOpacity - c.material.opacity) * lerpOpacity;
+      }
+    }
     const meshes = this.pickableMeshes[this.system];
     for (let i = 0; i < meshes.length; i++) {
       const m = meshes[i];

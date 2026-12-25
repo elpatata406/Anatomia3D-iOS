@@ -51,7 +51,7 @@ const I18N = {
     sideLeft: 'izq.',
     sideRight: 'der.',
     modelProcedural: 'Base anatómica 3D procedural',
-    modelGlb: 'Modelo 3D Artec Group (CC BY 3.0) · 101k tris',
+    modelGlb: 'Z-Anatomy (CC BY-SA 4.0) · 206 huesos L/R',
     modelObj: 'Modelo externo .obj cargado',
     of: 'de',
     queueLabel: 'pendientes',
@@ -101,7 +101,7 @@ const I18N = {
     sideLeft: 'esq.',
     sideRight: 'der.',
     modelProcedural: 'Base anatómica 3D procedural',
-    modelGlb: 'Modelo 3D Artec Group (CC BY 3.0) · 101k tris',
+    modelGlb: 'Z-Anatomy (CC BY-SA 4.0) · 206 ósos E/D',
     modelObj: 'Modelo externo .obj cargado',
     of: 'de',
     queueLabel: 'pendentes',
@@ -204,7 +204,12 @@ async function bootstrap() {
     const t = I18N[state.lang];
     return side === 'left' ? ` (${t.sideLeft})` : ` (${t.sideRight})`;
   };
-  const labelFor = (item, side = null) => (item ? `${item[state.lang]}${sideText(side)}` : '');
+  const labelFor = (item, side = null) => {
+    if (!item) return '';
+    // All 206 Z-Anatomy bones explicitly include L/R in JSON -> avoid double "(izq.)"
+    if (item.side) return item[state.lang];
+    return `${item[state.lang]}${sideText(side)}`;
+  };
 
   const leaderSvg = document.getElementById('leader-svg');
   const leaderLine = document.getElementById('leader-line');
@@ -636,6 +641,7 @@ async function bootstrap() {
     // Update segmented controls
     document.querySelectorAll('button[data-lang]').forEach((b) => {
       b.classList.toggle('active', b.dataset.lang === state.lang);
+      b.setAttribute('aria-pressed', b.dataset.lang === state.lang ? 'true' : 'false');
     });
     document.querySelectorAll('button[data-system]').forEach((b) => {
       b.classList.toggle('active', b.dataset.system === state.system);
@@ -662,6 +668,12 @@ async function bootstrap() {
     document.getElementById('best-muscles').textContent = formatBest(getBestScore('muscles'));
     document.getElementById('best-bones-label').textContent = t.bones;
     document.getElementById('best-muscles-label').textContent = t.muscles;
+
+    // Refresh visible callout text immediately when switching ES/GL
+    if (calloutEl.style.display !== 'none' && state.selectedItem) {
+      calloutEl.querySelector('.callout-name').textContent = labelFor(state.selectedItem, state.selectedSide);
+      calloutEl.querySelector('.callout-latin').textContent = state.selectedItem.latin;
+    }
 
     renderRegions();
     renderPrompt();
