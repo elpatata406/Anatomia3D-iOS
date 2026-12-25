@@ -1,7 +1,7 @@
 import SwiftUI
 import WebKit
 
-private final class AnatomySchemeHandler: NSObject, WKURLSchemeHandler {
+fileprivate final class AnatomySchemeHandler: NSObject, WKURLSchemeHandler {
     private let bundleRoot: URL?
     private var activeTasks = Set<ObjectIdentifier>()
 
@@ -144,7 +144,7 @@ struct AnatomyWebView: UIViewRepresentable {
 
     final class Coordinator: NSObject, WKScriptMessageHandler {
         let viewModel: AnatomyViewModel
-        let schemeHandler = AnatomySchemeHandler()
+        fileprivate let schemeHandler = AnatomySchemeHandler()
         weak var webView: WKWebView?
 
         init(viewModel: AnatomyViewModel) {

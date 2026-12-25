@@ -388,6 +388,8 @@ export class AnatomyScene {
       }
       if (!this.systemGroups.insertions) {
         await this._tryLoadInsertions('./models/muscle_insertions.glb');
+      } else if (this.systemGroups.bones && this.systemGroups.insertions.userData.syncedToBones !== true) {
+        this._syncTransformToBones(this.systemGroups.insertions);
       }
     } else if (!this.systemGroups.muscles) {
       const ok = await this._tryLoadModel('muscles', './models/muscles.glb');
@@ -444,6 +446,24 @@ export class AnatomyScene {
     });
   }
 
+  _syncTransformToBones(targetRoot) {
+    const bonesRoot = this.systemGroups.bones;
+    if (!bonesRoot || !targetRoot) return;
+    targetRoot.scale.copy(bonesRoot.scale);
+    targetRoot.position.copy(bonesRoot.position);
+    targetRoot.rotation.copy(bonesRoot.rotation);
+    targetRoot.updateMatrixWorld(true);
+    targetRoot.userData.syncedToBones = true;
+
+    // Recompute exact worldBox/worldCenter for every insertion mesh AFTER aligning to bones!
+    targetRoot.traverse((obj) => {
+      if (!obj.isMesh || !obj.userData.anatomyId) return;
+      const b = computeIndexedBox(obj);
+      obj.userData.worldBox = b;
+      obj.userData.worldCenter = b.getCenter(new THREE.Vector3());
+    });
+  }
+
   async _tryLoadInsertions(url) {
     try {
       const res = await fetch(url, { method: 'HEAD' });
@@ -454,6 +474,16 @@ export class AnatomyScene {
       const loader = new GLTFLoader();
       const gltf = await loader.loadAsync(url);
       const root = gltf.scene;
+
+      // Apply the EXACT same scale & position transform as bones.glb so every
+      // origin (red) & insertion (blue) snaps millimeter-perfect onto its real bone!
+      const bonesRoot = this.systemGroups.bones;
+      if (bonesRoot) {
+        root.scale.copy(bonesRoot.scale);
+        root.position.copy(bonesRoot.position);
+        root.rotation.copy(bonesRoot.rotation);
+        root.userData.syncedToBones = true;
+      }
       root.updateMatrixWorld(true);
 
       const pickables = [];
@@ -468,10 +498,14 @@ export class AnatomyScene {
 
         obj.material = new THREE.MeshStandardMaterial({
           color: baseCol.clone(),
-          roughness: 0.45,
-          metalness: 0.03,
+          roughness: 0.48,
+          metalness: 0.02,
           emissive: 0x000000,
           emissiveIntensity: 0,
+          side: THREE.FrontSide,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+          polygonOffsetUnits: -1,
         });
         obj.castShadow = false;
         obj.receiveShadow = true;
@@ -597,6 +631,7 @@ export class AnatomyScene {
               color: new THREE.Color(0xd8d2c4),
               roughness: 0.48,
               metalness: 0.04,
+              side: THREE.DoubleSide,
             });
             obj.userData.origOpacity = 1.0;
             obj.userData.targetOpacity = 1.0;
@@ -604,9 +639,10 @@ export class AnatomyScene {
             obj.receiveShadow = true;
           } else if (rawKey.includes('muscles_other')) {
             obj.material = new THREE.MeshStandardMaterial({
-              color: new THREE.Color(0x7c2d29),
-              roughness: 0.66,
+              color: new THREE.Color(0x88302b),
+              roughness: 0.62,
               metalness: 0.02,
+              side: THREE.DoubleSide,
             });
             obj.userData.origOpacity = 1.0;
             obj.userData.targetOpacity = 1.0;
@@ -640,13 +676,14 @@ export class AnatomyScene {
         obj.castShadow = true;
         obj.receiveShadow = true;
 
-        // Completely independent material per bone so highlight never bleeds onto neighboring bones!
+        // Completely independent material per bone/muscle so highlight never bleeds onto neighboring structures!
         obj.material = new THREE.MeshStandardMaterial({
           color: defaultCol.clone(),
-          roughness: system === 'bones' ? 0.52 : 0.60,
+          roughness: system === 'bones' ? 0.52 : 0.58,
           metalness: 0.02,
           emissive: 0x000000,
           emissiveIntensity: 0,
+          side: system === 'muscles' ? THREE.DoubleSide : THREE.FrontSide,
         });
 
         const candidates = [obj.name, obj.parent?.name].filter(Boolean);
